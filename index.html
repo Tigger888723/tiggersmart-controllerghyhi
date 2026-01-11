@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battery Test V2</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+            padding: 20px;
+        }
+        
+        .container { max-width: 400px; width: 100%; }
+        
+        .card {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+        
+        h1 { font-size: 28px; margin-bottom: 10px; }
+        .subtitle { font-size: 14px; opacity: 0.8; margin-bottom: 30px; }
+        
+        .battery-display { margin: 30px 0; }
+        .battery-icon { font-size: 80px; margin-bottom: 15px; }
+        .battery-percent { font-size: 60px; font-weight: 700; margin-bottom: 10px; }
+        
+        .battery-bar {
+            width: 100%;
+            height: 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 20px;
+        }
+        
+        .battery-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #10b981, #34d399);
+            transition: width 0.5s ease;
+            width: 0%;
+        }
+        
+        .battery-fill.low { background: linear-gradient(90deg, #ef4444, #f87171); }
+        .battery-fill.medium { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+        
+        .status {
+            padding: 12px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .status.disconnected {
+            background: rgba(239, 68, 68, 0.3);
+            border: 1px solid rgba(239, 68, 68, 0.5);
+        }
+        
+        .status.connected {
+            background: rgba(16, 185, 129, 0.3);
+            border: 1px solid rgba(16, 185, 129, 0.5);
+        }
+        
+        .btn {
+            width: 100%;
+            padding: 16px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            color: white;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+        
+        .btn:hover { transform: translateY(-2px); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .log {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 12px;
+            text-align: left;
+        }
+        
+        .log-item {
+            margin-bottom: 5px;
+            padding: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h1>🔋 Battery Test V2</h1>
+            <div class="subtitle">รุ่นใหม่ - แก้ไขแล้ว</div>
+            
+            <div class="status disconnected" id="status">❌ ยังไม่ได้เชื่อมต่อ</div>
+            
+            <div class="battery-display">
+                <div class="battery-icon">🔋</div>
+                <div class="battery-percent" id="batteryPercent">--</div>
+                <div class="battery-bar">
+                    <div class="battery-fill" id="batteryFill"></div>
+                </div>
+            </div>
+            
+            <button class="btn" id="connectBtn" onclick="connect()">🔍 เชื่อมต่อ</button>
+            
+            <div class="log" id="log"></div>
+        </div>
+    </div>
+
+    <script>
+        const SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+        const RX_CHAR_UUID = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+        
+        let device = null;
+        let rxChar = null;
+
+        function addLog(msg) {
+            const log = document.getElementById('log');
+            const item = document.createElement('div');
+            item.className = 'log-item';
+            const time = new Date().toLocaleTimeString('th-TH');
+            item.textContent = `[${time}] ${msg}`;
+            log.insertBefore(item, log.firstChild);
+            if (log.children.length > 20) log.removeChild(log.lastChild);
+            console.log(msg);
+        }
+
+        function updateStatus(connected) {
+            const status = document.getElementById('status');
+            if (connected) {
+                status.className = 'status connected';
+                status.textContent = '✅ เชื่อมต่อสำเร็จ';
+            } else {
+                status.className = 'status disconnected';
+                status.textContent = '❌ ตัดการเชื่อมต่อ';
+            }
+        }
+
+        function updateBattery(percent) {
+            console.log('🔋 UPDATE BATTERY:', percent);
+            
+            const percentEl = document.getElementById('batteryPercent');
+            const fillEl = document.getElementById('batteryFill');
+            
+            percentEl.textContent = `${percent}%`;
+            fillEl.style.width = `${percent}%`;
+            
+            fillEl.className = 'battery-fill';
+            if (percent <= 20) fillEl.classList.add('low');
+            else if (percent <= 50) fillEl.classList.add('medium');
+            
+            addLog(`🔋 แบตเตอรี่: ${percent}%`);
+        }
+
+        async function connect() {
+            if (!navigator.bluetooth) {
+                alert('ไม่รองรับ Bluetooth');
+                return;
+            }
+
+            try {
+                addLog('🔍 ค้นหา...');
+                
+                device = await navigator.bluetooth.requestDevice({
+                    filters: [{ name: 'TiggerTest' }],
+                    optionalServices: [SERVICE_UUID]
+                });
+
+                addLog(`📱 พบ: ${device.name}`);
+                
+                device.addEventListener('gattserverdisconnected', () => {
+                    addLog('❌ ตัดการเชื่อมต่อ');
+                    updateStatus(false);
+                    document.getElementById('connectBtn').disabled = false;
+                });
+
+                addLog('⚡ เชื่อมต่อ...');
+                const server = await device.gatt.connect();
+                
+                addLog('🔗 Service...');
+                const service = await server.getPrimaryService(SERVICE_UUID);
+                
+                addLog('📡 Characteristic...');
+                rxChar = await service.getCharacteristic(RX_CHAR_UUID);
+                
+                await rxChar.startNotifications();
+                rxChar.addEventListener('characteristicvaluechanged', handleData);
+                
+                addLog('✅ สำเร็จ!');
+                updateStatus(true);
+                document.getElementById('connectBtn').disabled = true;
+                
+            } catch (error) {
+                console.error('Error:', error);
+                addLog(`❌ ${error.message}`);
+            }
+        }
+
+        function handleData(event) {
+            const data = new Uint8Array(event.target.value.buffer);
+            
+            console.log('=== RAW BLE DATA ===');
+            console.log('Bytes:', Array.from(data));
+            console.log('Hex:', Array.from(data).map(b => '0x' + b.toString(16).padStart(2, '0')).join(' '));
+            
+            // ลองแปลงเป็น text
+            const text = new TextDecoder().decode(data);
+            console.log('Text:', text);
+            console.log('Text trimmed:', text.trim());
+            
+            addLog(`📥 Raw: ${Array.from(data).join(',')}`);
+            
+            // วิธีที่ 1: ถ้าเป็น byte เดียว (0-100)
+            if (data.length === 1) {
+                const percent = data[0];
+                if (percent <= 100) {
+                    console.log('✅ Single byte:', percent);
+                    updateBattery(percent);
+                    return;
+                }
+            }
+            
+            // วิธีที่ 2: ถ้าเป็น text
+            const trimmed = text.trim();
+            
+            // แค่ตัวเลข
+            let match = trimmed.match(/^(\d+)$/);
+            if (match) {
+                const percent = parseInt(match[1]);
+                if (percent <= 100) {
+                    console.log('✅ Text number:', percent);
+                    updateBattery(percent);
+                    return;
+                }
+            }
+            
+            // BAT:XX
+            match = trimmed.match(/BAT:(\d+)/);
+            if (match) {
+                const percent = parseInt(match[1]);
+                console.log('✅ BAT:XX:', percent);
+                updateBattery(percent);
+                return;
+            }
+            
+            // B:XX
+            match = trimmed.match(/B:(\d+)/);
+            if (match) {
+                const percent = parseInt(match[1]);
+                console.log('✅ B:XX:', percent);
+                updateBattery(percent);
+                return;
+            }
+            
+            console.log('❌ No match');
+            addLog('❌ ไม่เข้ารูปแบบ');
+        }
+
+        window.addEventListener('load', () => {
+            if (!navigator.bluetooth) {
+                addLog('❌ ไม่รองรับ Bluetooth');
+            } else {
+                addLog('✅ พร้อม');
+            }
+        });
+    </script>
+</body>
+</html>
